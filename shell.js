@@ -9,7 +9,16 @@
   const show = html => { if (msgEl) msgEl.innerHTML = html; };
   const busy = t => show(`<div class="spin" aria-hidden="true"></div><p>${h(t)}</p>`);
 
-  if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
+  /* 기능별 앱: knu1/<path>/index.html 이 window.APP_PATH 를 정해 두면 그 앱(apps.js)의 화면만 연다. 없으면 전체 허브 */
+  const APPS = window.KNU1_APPS || [];
+  const ME = window.APP_PATH ? (APPS.find(a => a.path === window.APP_PATH) || null) : null;
+  const BASE = window.APP_PATH ? '../'.repeat(window.APP_PATH.split('/').length) : '';
+  const HUB_URL = new URL(BASE || './', location.href).href;           // 로그인은 늘 허브 주소로 돌아온 뒤 원래 앱으로
+  const appUrl = a => new URL(a.path + '/', HUB_URL).href;
+  const APP_NAME = ME ? ME.name : '본과 1학년';
+  const NEED_IDX = !ME || ME.views.some(v => v === 'gichul' || v === 'knuts');   // 기출 현황은 쓰는 앱만 받음
+
+  if ('serviceWorker' in navigator) navigator.serviceWorker.register(BASE + 'sw.js', { scope: HUB_URL }).catch(() => {});
 
   if (!window.supabase || !CFG || /YOUR-/.test(CFG.supabaseUrl)) {
     show(`<p class="err">앱 설정이 아직 안 됐습니다.</p><p><code>config.js</code> 에 Supabase 주소와 키를 넣어 주세요.</p>`);
@@ -137,9 +146,10 @@
   /* ── 화면 ── */
   async function login() {
     busy('GitHub 로 이동하는 중…');
+    if (ME) store.set('knu1.return', location.origin + location.pathname); else store.del('knu1.return');
     const { error } = await sb.auth.signInWithOAuth({
       provider: 'github',
-      options: { scopes: 'repo read:user', redirectTo: location.origin + location.pathname },
+      options: { scopes: 'repo read:user', redirectTo: HUB_URL },
     });
     if (error) show(`<p class="err">로그인을 시작하지 못했습니다: ${h(error.message)}</p>`);
   }
@@ -149,7 +159,7 @@
     location.replace(location.pathname);
   }
   function loginScreen(note) {
-    show(`${note ? `<p>${note}</p>` : `<p>시간표 · 강의계획서 · 수업 후기 · 기출 · 학습자료</p>`}
+    show(`${note ? `<p>${note}</p>` : `<p>${h(ME ? ME.desc : '시간표 · 강의계획서 · 수업 후기 · 기출 · 학습자료')}</p>`}
       <button class="btn" id="b-login" type="button"><svg width="20" height="20" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0016 8c0-4.42-3.58-8-8-8z"/></svg>GitHub로 로그인</button>
       <button class="btn ghost" id="b-guest" type="button">로그인 없이 둘러보기</button>
       <p style="margin-top:16px;font-size:13px">둘러보기는 보기와 PDF 내려받기만 됩니다. 후기 쓰기·필기본 올리기·학습자료 만들기는 초대받은 회원이 GitHub로 로그인해야 합니다(저장소 권한을 요청합니다).</p>`);
@@ -160,7 +170,7 @@
   function inject(html) {
     const doc = new DOMParser().parseFromString(html, 'text/html');
     document.getElementById('boot').remove();
-    document.title = '본과 1학년';
+    document.title = APP_NAME;
     for (const n of [...doc.head.childNodes]) {
       if (n.nodeName === 'STYLE' || n.nodeName === 'LINK') document.head.appendChild(document.importNode(n, true));
     }
@@ -205,7 +215,7 @@
   async function download(guest, signal) {
     const [html, idx] = await Promise.all([
       raw(APP_DIR + 'app.html', 'text', signal),
-      raw(APP_DIR + 'gichul_index.json', 'text', signal).then(t => (JSON.parse(t), t)).catch(() => null),
+      NEED_IDX ? raw(APP_DIR + 'gichul_index.json', 'text', signal).then(t => (JSON.parse(t), t)).catch(() => null) : null,
     ]);
     store.set(C.app, html); if (idx) store.set(C.idx, idx);
     return { html, idx: idx || store.get(C.idx) };
@@ -224,7 +234,7 @@
       const got = await download(guest);
       if (sha) store.set(C.sha, sha);
       store.set(C.checked, String(Date.now()));
-      if (got.html !== oldHtml || (got.idx && got.idx !== oldIdx)) toast('새 내용이 있어요', '새로 고침', () => location.reload());
+      if (got.html !== oldHtml || (NEED_IDX && got.idx && got.idx !== oldIdx)) toast('새 내용이 있어요', '새로 고침', () => location.reload());
     } catch (e) {
       if (!guest && e.status === 401) toast('GitHub 로그인이 만료됐어요', '다시 로그인', () => { store.del(TOKEN_KEY); store.del(C.me); login(); });
     } finally { refreshing = false; }
@@ -253,6 +263,8 @@
     if (location.search) history.replaceState(null, '', location.pathname + location.hash);
     if (!session) { store.del(C.me); if (store.get('knu1.guest')) return enter({ guest: true }); loginScreen(); return; }
     if (session.provider_token) store.set(TOKEN_KEY, session.provider_token);
+    const back = store.get('knu1.return');               // 기능별 앱에서 로그인했으면 그 앱으로 돌려보냄
+    if (back) { store.del('knu1.return'); if (!ME && back !== location.origin + location.pathname) { location.replace(back); return; } }
     GH_TOKEN = store.get(TOKEN_KEY);
     if (!GH_TOKEN) { loginScreen('GitHub 연결을 다시 해 주세요.'); return; }
 
@@ -277,10 +289,57 @@
     return enter({ guest: false, fetching });
   }
 
+  /* 앱 이름을 머리에, 허브에는 「앱 링크」(각 앱 주소 열기·복사) */
+  function decorate() {
+    const hdr = document.querySelector('header.top'); if (!hdr) return;
+    const h1 = hdr.querySelector('h1'), eb = hdr.querySelector('.eyebrow');
+    if (ME && h1) h1.textContent = ME.name;
+    const list = !ME ? APPS : ME.hub ? APPS.filter(a => a.sem === ME.sem && a !== ME) : [];
+    if (!list.length) return;
+    const right = hdr.querySelector('.hd-right');
+    const b = document.createElement('button'); b.type = 'button'; b.className = 'ax-acct knu1-linkbtn'; b.setAttribute('aria-label', '앱 링크');
+    b.innerHTML = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M10 14a4.5 4.5 0 0 0 6.4 0l3.2-3.2a4.5 4.5 0 0 0-6.4-6.4L12 5.6M14 10a4.5 4.5 0 0 0-6.4 0l-3.2 3.2a4.5 4.5 0 0 0 6.4 6.4l1.2-1.2"/></svg><span>앱 링크</span>';
+    if (!document.getElementById('knu1-linkcss')) {
+      const st = document.createElement('style'); st.id = 'knu1-linkcss';
+      st.textContent = '.knu1-linkbtn{display:inline-flex;align-items:center;gap:6px}@media (max-width:640px){.knu1-linkbtn span{display:none}.knu1-linkbtn{padding:4px 9px}}';
+      document.head.appendChild(st);
+    }
+    if (right) right.insertBefore(b, right.querySelector('.ax-acct')); else if (eb) eb.appendChild(b); else return;
+    b.onclick = () => openLinks(list);
+  }
+  function openLinks(list) {
+    let d = document.getElementById('knu1-links');
+    if (!d) {
+      d = document.createElement('dialog'); d.id = 'knu1-links';
+      d.style.cssText = 'width:min(460px,calc(100vw - 24px));max-height:calc(100dvh - 48px);padding:0;border:1px solid var(--rule,#D9DDE3);border-radius:16px;background:var(--sheet,#fff);color:var(--ink,#1C2433)';
+      document.body.appendChild(d);
+      d.addEventListener('click', async e => {
+        if (e.target === d || e.target.closest('[data-x]')) return d.close();
+        const c = e.target.closest('[data-copy]'); if (!c) return;
+        const url = c.dataset.copy, name = c.dataset.name;
+        if (navigator.share && matchMedia('(pointer:coarse)').matches) { navigator.share({ title: name, url }).catch(() => {}); return; }
+        try { await navigator.clipboard.writeText(url); c.textContent = '복사됨'; setTimeout(() => c.textContent = '링크 복사', 1500); }
+        catch (err) { prompt('이 주소를 복사해 주세요', url); }
+      });
+    }
+    const groups = [[1, '1학기'], [2, '2학기'], [null, '공통']].map(([sem, label]) => [label, list.filter(a => (a.sem || null) === sem)]).filter(g => g[1].length);
+    const share = !!navigator.share && matchMedia('(pointer:coarse)').matches;
+    const btn = 'font:inherit;font-size:13px;font-weight:600;padding:6px 12px;border-radius:10px;border:1px solid var(--rule,#D9DDE3);background:transparent;color:inherit;cursor:pointer;white-space:nowrap;text-decoration:none';
+    d.innerHTML = `<div style="display:flex;align-items:center;justify-content:space-between;padding:16px 18px 6px"><strong style="font-size:17px">앱 링크</strong><button type="button" data-x aria-label="닫기" style="${btn};border:0;font-size:20px;padding:2px 8px">×</button></div>
+      <p style="margin:0 18px 8px;font-size:13px;color:var(--muted,#5B6473);line-height:1.6">링크를 받은 사람은 그 앱 화면만 봐요. 홈 화면에 추가하면 앱마다 따로 열려요.</p>
+      <div style="padding:0 18px 18px;overflow:auto">${groups.map(([label, items]) => `<p style="margin:14px 0 6px;font-size:12px;font-weight:700;color:var(--muted,#5B6473)">${h(label)}</p>` + items.map(a => `
+        <div style="display:flex;align-items:center;gap:8px;padding:10px 0;border-top:1px solid var(--rule,#D9DDE3)">
+          <div style="flex:1;min-width:0"><div style="font-weight:600">${h(a.name)}</div><div style="font-size:12.5px;color:var(--muted,#5B6473);overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${h(appUrl(a).replace(/^https?:\/\//, ''))}</div></div>
+          <a href="${h(appUrl(a))}" target="_blank" rel="noopener" style="${btn}">열기</a>
+          <button type="button" data-copy="${h(appUrl(a))}" data-name="${h(a.name)}" style="${btn}">${share ? '공유' : '링크 복사'}</button>
+        </div>`).join('')).join('')}</div>`;
+    d.showModal();
+  }
+
   async function enter({ guest, fetching }) {
     if (guest) { raw = rawPublic; LOGIN = ''; ROLE = 'guest'; }
     let html = store.get(C.app), idx = store.get(C.idx), fresh = false;
-    if (!html || fetching) {
+    if (!html || fetching || (NEED_IDX && !idx)) {
       busy('불러오는 중…');
       try {
         const got = await withTimeout(fetching ? fetching.then(r => { if (r instanceof Error) throw r; return r; }) : download(guest), 15000);
@@ -311,7 +370,16 @@
       signIn: () => { store.del('knu1.guest'); login(); },
     };
     window.claude = { use: async name => name === 'db' ? DB : name === 'user' ? USER : null };
+    window.APP_ONLY = ME ? ME.views.slice() : null;
+    window.APP_SEM = ME && ME.sem || null;
+    window.APP_OPEN_VIEW = view => {                    // 다른 앱 화면으로 가는 링크: 같은 학기 앱 → 학기 허브 → 전체 허브 순으로 새 창
+      const v = /^(timetable|prof|sem1p|sem1|sem1d|gichul|knuts|tools)$/.test(view) ? view : 'syl';
+      const has = a => a.views.includes(v);
+      const a = APPS.find(x => !x.hub && has(x) && (!ME.sem || !x.sem || x.sem === ME.sem)) || APPS.find(x => !x.hub && has(x)) || APPS.find(x => x.hub && has(x));
+      window.open(a ? appUrl(a) : HUB_URL + '#' + view, '_blank', 'noopener');
+    };
     inject(html);
+    decorate();
     // 새 버전 확인: 저장해 둔 것으로 열었으면 지금, 그 뒤엔 앱으로 돌아올 때 30분마다
     const later = () => { if (!document.hidden && Date.now() - (+store.get(C.checked) || 0) > 30 * 60000) refresh(guest); };
     if (!fresh) setTimeout(() => refresh(guest), 1200);

@@ -7,3 +7,9 @@
 - `shell.js` — 로그인, 회원 확인, 본체 불러오기, 저장 공간 연결
 - `manifest.webmanifest`, `sw.js`, `icons/` — 홈 화면에 추가했을 때 앱처럼 열리게
 - `CNAME` — 내 도메인
+
+## 기능별 앱
+`apps.js` 의 목록대로 학기별·기능별 앱이 있습니다. 허브 `knu1/` 은 전부, `knu1/1/`·`knu1/2/` 는 그 학기 앱 모두,
+`knu1/2/gichul/` 같은 주소는 그 화면만 보여 줍니다(로그인은 모든 앱이 함께 씀). 허브 머리의 「앱 링크」에서 주소를 복사·공유합니다.
+- 주소나 이름을 바꾸려면 `apps.js` 를 고치고 `python3 make_apps.py` — 앱 폴더(`index.html`, `manifest.webmanifest`)를 다시 만듭니다.
+- 앱 본체는 그대로 `app.html` 하나이고, 껍데기가 `window.APP_ONLY`(보여 줄 화면)·`window.APP_SEM`(학기)을 넘깁니다.

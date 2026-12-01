@@ -1,0 +1,30 @@
+{
+  "name": "2학기 전사본",
+  "short_name": "2학기 전사본",
+  "description": "수업 녹음 전사본 · 문장 눌러 녹음 듣기",
+  "lang": "ko",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#F5F6F4",
+  "theme_color": "#F5F6F4",
+  "icons": [
+    {
+      "src": "../../icons/icon-192.png?v=3",
+      "sizes": "192x192",
+      "type": "image/png"
+    },
+    {
+      "src": "../../icons/icon-512.png?v=3",
+      "sizes": "512x512",
+      "type": "image/png"
+    },
+    {
+      "src": "../../icons/icon-maskable-512.png?v=3",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
+  ],
+  "id": "./"
+}
