@@ -16,5 +16,6 @@ window.KNU1_APPS = [
   { path: '2/gichul',    sem: 2, name: '2학기 기출·학습자료', desc: '2학기 문제지 · 해설지 · 학습자료',      views: ['gichul'] },
   { path: '2/knuts',     sem: 2, name: '2학기 전사본',        desc: '수업 녹음 전사본 · 문장 눌러 녹음 듣기', views: ['knuts'] },
 
+  { path: 'knuts',       name: '전사본 (KNUTS)',      desc: '수업 녹음 전사본 · 학기와 과목을 골라 열기',   views: ['knuts'] },
   { path: 'pdf',         name: 'PDF 압축',            desc: 'PDF 용량 줄이기 (회원 전용)',          views: ['tools'] },
 ];
