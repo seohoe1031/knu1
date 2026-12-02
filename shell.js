@@ -17,6 +17,7 @@
   const appUrl = a => new URL(a.path + '/', HUB_URL).href;
   const APP_NAME = ME ? ME.name : '본과 1학년';
   const NEED_IDX = !ME || ME.views.some(v => v === 'gichul' || v === 'knuts');   // 기출 현황은 쓰는 앱만 받음
+  const QUIZ = !!ME && ME.views.includes('quiz');      // 기출 풀이 앱: 본체 대신 _자동관리/quiz/app.html 을 연다
 
   if ('serviceWorker' in navigator) navigator.serviceWorker.register(BASE + 'sw.js', { scope: HUB_URL }).catch(() => {});
 
@@ -71,7 +72,7 @@
 
   /* ── 저장 공간: 아티팩트의 db 를 흉내 낸 Supabase 연결 ── */
   let LOGIN = '', ROLE = '';
-  const PRIVATE = new Set(['memos']);           // 사람마다 따로 (시간표 날짜별 메모)
+  const PRIVATE = new Set(['memos', 'quiz']);   // 사람마다 따로 (시간표 날짜별 메모, 기출 풀이 기록)
   function makeDB(guest) {
     const scope = c => PRIVATE.has(c) ? LOGIN : '';
     const subs = {};
@@ -267,7 +268,7 @@
   }
 
   /* ── 저장해 둔 앱 ── 열 때는 저장해 둔 것을 바로 보여 주고, 새 버전은 뒤에서 받아 「새로 고침」으로 알린다 */
-  const C = { app: 'knu1.app', idx: 'knu1.idx', sha: 'knu1.sha', me: 'knu1.me', checked: 'knu1.checked' };
+  const C = { app: QUIZ ? 'knu1.quizapp' : 'knu1.app', idx: 'knu1.idx', sha: QUIZ ? 'knu1.quizsha' : 'knu1.sha', me: 'knu1.me', checked: QUIZ ? 'knu1.quizchecked' : 'knu1.checked' };
   const readJSON = k => { try { return JSON.parse(store.get(k) || 'null'); } catch (e) { return null; } };
 
   function toast(text, label, act) {
@@ -290,7 +291,7 @@
 
   async function download(guest, signal) {
     const [html, idx] = await Promise.all([
-      raw(APP_DIR + 'app.html', 'text', signal),
+      raw(QUIZ ? '_자동관리/quiz/app.html' : APP_DIR + 'app.html', 'text', signal),
       NEED_IDX ? raw(APP_DIR + 'gichul_index.json', 'text', signal).then(t => (JSON.parse(t), t)).catch(() => null) : null,
     ]);
     store.set(C.app, html); if (idx) store.set(C.idx, idx);
@@ -473,7 +474,7 @@
     window.APP_ONLY = ME ? ME.views.slice() : null;
     window.APP_SEM = ME && ME.sem || null;
     window.APP_OPEN_VIEW = view => {                    // 다른 앱 화면으로 가는 링크: 같은 학기 앱 → 학기 허브 → 전체 허브 순으로 새 창
-      const v = /^(timetable|prof|sem1p|sem1|sem1d|gichul|knuts|tools)$/.test(view) ? view : 'syl';
+      const v = /^(timetable|prof|sem1p|sem1|sem1d|gichul|knuts|tools|quiz)$/.test(view) ? view : 'syl';
       const has = a => a.views.includes(v);
       const a = APPS.find(x => !x.hub && has(x) && (!ME.sem || !x.sem || x.sem === ME.sem)) || APPS.find(x => !x.hub && has(x)) || APPS.find(x => x.hub && has(x));
       window.open(a ? appUrl(a) : HUB_URL + '#' + view, '_blank', 'noopener');

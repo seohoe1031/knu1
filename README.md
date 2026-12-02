@@ -13,3 +13,4 @@
 `knu1/2/gichul/` 같은 주소는 그 화면만 보여 줍니다(로그인은 모든 앱이 함께 씀). 허브 머리의 「앱 링크」에서 주소를 복사·공유합니다.
 - 주소나 이름을 바꾸려면 `apps.js` 를 고치고 `python3 make_apps.py` — 앱 폴더(`index.html`, `manifest.webmanifest`)를 다시 만듭니다.
 - 앱 본체는 그대로 `app.html` 하나이고, 껍데기가 `window.APP_ONLY`(보여 줄 화면)·`window.APP_SEM`(학기)을 넘깁니다.
+- `2/quiz`(기출 풀이)는 앱 본체 대신 비공개 저장소의 `_자동관리/quiz/app.html` 을 엽니다. 과목은 `_자동관리/quiz/index.json`, 풀이 기록은 Supabase `docs` 의 `quiz` 모음(사람마다 따로).
