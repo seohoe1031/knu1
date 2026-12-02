@@ -67,7 +67,15 @@
     if (!res.ok) { const e = new Error('GitHub ' + res.status); e.status = res.status; throw e; }
     return as === 'blob' ? res.blob() : res.text();
   }
-  let raw = rawApi;
+  /* 공유용 앱(apps.js 의 qdata): 원본 저장소 대신 knu1 안 복사본(share/<이름>/data/)만 읽는다 — 원본 저장소 주소를 쓰지 않음.
+     복사본은 원본 저장소의 _자동관리/tools/build_share.py 가 만든다 */
+  const SHARE = ME && ME.qdata ? new URL(ME.qdata, location.href).href : null;
+  async function rawShare(path, as = 'text', signal) {
+    const res = await fetch(new URL(path.replace(/^_자동관리\/quiz\//, ''), SHARE), { signal, cache: 'no-cache' });
+    if (!res.ok) { const e = new Error('share ' + res.status); e.status = res.status; throw e; }
+    return as === 'blob' ? res.blob() : res.text();
+  }
+  let raw = SHARE ? rawShare : rawApi;
   const APP_DIR = '_자동관리/app/';   // 저장소에서 앱 본체가 있는 폴더
 
   /* ── 저장 공간: 아티팩트의 db 를 흉내 낸 Supabase 연결 ── */
@@ -279,7 +287,7 @@
   }
 
   /* ── 저장해 둔 앱 ── 열 때는 저장해 둔 것을 바로 보여 주고, 새 버전은 뒤에서 받아 「새로 고침」으로 알린다 */
-  const C = { app: QUIZ ? 'knu1.quizapp' : 'knu1.app', idx: 'knu1.idx', sha: QUIZ ? 'knu1.quizsha' : 'knu1.sha', me: 'knu1.me', checked: QUIZ ? 'knu1.quizchecked' : 'knu1.checked' };
+  const C = { app: QUIZ ? (SHARE ? 'knu1.quizapp@' + ME.path : 'knu1.quizapp') : 'knu1.app', idx: 'knu1.idx', sha: QUIZ ? 'knu1.quizsha' : 'knu1.sha', me: 'knu1.me', checked: QUIZ ? 'knu1.quizchecked' : 'knu1.checked' };
   const readJSON = k => { try { return JSON.parse(store.get(k) || 'null'); } catch (e) { return null; } };
 
   function toast(text, label, act) {
@@ -315,7 +323,7 @@
     try {
       const oldHtml = store.get(C.app), oldIdx = store.get(C.idx);
       let sha = null;
-      if (!guest) {
+      if (!guest && !SHARE) {
         sha = String(await gh(`repos/${CFG.repo}/commits/main`, { accept: 'application/vnd.github.sha', as: 'text' })).trim();
         if (sha && sha === store.get(C.sha)) { store.set(C.checked, String(Date.now())); return; }
       }
@@ -488,7 +496,7 @@
   }
 
   async function enter({ guest, fetching }) {
-    if (guest) { raw = rawPublic; LOGIN = ''; ROLE = 'guest'; }
+    if (guest) { raw = SHARE ? rawShare : rawPublic; LOGIN = ''; ROLE = 'guest'; }
     let html = store.get(C.app), idx = store.get(C.idx), fresh = false;
     if (!html || fetching || (NEED_IDX && !idx)) {
       busy('불러오는 중…');

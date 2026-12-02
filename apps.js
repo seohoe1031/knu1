@@ -19,9 +19,10 @@ window.KNU1_APPS = [
   { path: '2/knuts',     sem: 2, name: '2학기 전사본',        desc: '수업 녹음 전사본 · 문장 눌러 녹음 듣기', views: ['knuts'] },
 
   /* 친구 공유용: open — 로그인 화면 없이 바로(공통 비밀번호도 안 물음, 이 앱만의 🔒 비밀번호를 정하면 그것만 물음).
-     qsubj: 그 과목만. qlecs: 수업 번호 범위(예 01-31, 그 수업 기출은 어느 시험이든 다) · qexams: 시험(공백 구분)만. qart: 변형문제용 Claude 아티팩트 주소 */
+     qsubj: 그 과목만. qlecs: 수업 번호 범위(예 01-31, 그 수업 기출은 어느 시험이든 다) · qexams: 시험(공백 구분)만. qart: 변형문제용 Claude 아티팩트 주소.
+     qdata: 원본 저장소 대신 이 앱 폴더 안 복사본만 읽음(원본 저장소의 _자동관리/tools/build_share.py 가 만듦 — 범위를 바꾸면 거기 SHARES 도 같이) */
   { path: 'share/psy1',  sem: 2, name: '정신건강의학 1차 기출', desc: '정신건강의학 1차 범위(1~31강) 2023–2025 기출 풀이 · 변형문제는 각자 Claude로', views: ['quiz'], open: true,
-    qsubj: '정신건강의학', qlecs: '01-31', qtitle: '정신건강의학 1차 기출', qart: 'https://claude.ai/artifact/Fd6q3TvpECzDaGHY1wsHX5' },
+    qdata: 'data/', qsubj: '정신건강의학', qlecs: '01-31', qtitle: '정신건강의학 1차 기출', qart: 'https://claude.ai/artifact/Fd6q3TvpECzDaGHY1wsHX5' },
 
   { path: 'pdf',         name: 'PDF 압축',            desc: 'PDF 용량 줄이기 (회원 전용)',          views: ['tools'] },
 ];
