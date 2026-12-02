@@ -18,5 +18,10 @@ window.KNU1_APPS = [
   { path: '2/quiz',      sem: 2, name: '2학기 기출 풀이',     desc: '기출·변형문제 풀어 보기 · 수업별 · 오답 모아 보기', views: ['quiz'] },
   { path: '2/knuts',     sem: 2, name: '2학기 전사본',        desc: '수업 녹음 전사본 · 문장 눌러 녹음 듣기', views: ['knuts'] },
 
+  /* 친구 공유용: open — 로그인 화면 없이 바로(공통 비밀번호도 안 물음, 이 앱만의 🔒 비밀번호를 정하면 그것만 물음).
+     qsubj·qexams: 기출 풀이 앱을 그 과목, 그 시험(공백으로 구분)의 기출만 보이게. qart: 변형문제용 Claude 아티팩트 주소 */
+  { path: 'share/psy1',  sem: 2, name: '정신건강의학 1차 기출', desc: '정신건강의학 1차 시험(2023–2025) 기출 풀이 · 변형문제는 각자 Claude로', views: ['quiz'], open: true,
+    qsubj: '정신건강의학', qexams: '2023-1 2024-1 2025-1', qtitle: '정신건강의학 1차 기출', qart: 'https://claude.ai/artifact/Fd6q3TvpECzDaGHY1wsHX5' },
+
   { path: 'pdf',         name: 'PDF 압축',            desc: 'PDF 용량 줄이기 (회원 전용)',          views: ['tools'] },
 ];

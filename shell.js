@@ -172,7 +172,7 @@
     if (lockMemo !== undefined && !force) return lockMemo;
     try {
       const L = await allLocks();
-      lockMemo = LOCK_ID && L[LOCK_ID] ? Object.assign(L[LOCK_ID], { own: true }) : (L.guest || null);
+      lockMemo = LOCK_ID && L[LOCK_ID] ? Object.assign(L[LOCK_ID], { own: true }) : (ME && ME.open ? null : L.guest || null);   // 공유용(open) 앱은 공통 비밀번호를 안 따름
       if (lockMemo) store.set(LOCK_KEY, JSON.stringify(lockMemo)); else store.del(LOCK_KEY);
     } catch (e) {
       try { lockMemo = JSON.parse(store.get(LOCK_KEY) || 'null'); } catch (x) { lockMemo = null; }   // 연결이 안 되면 지난번에 본 것으로
@@ -349,7 +349,7 @@
     if (q.get('error_description')) { loginScreen(`<span class="err">${h(q.get('error_description'))}</span>`); history.replaceState(null, '', location.pathname + location.hash); return; }
     const { data: { session } } = await sb.auth.getSession();
     if (location.search) history.replaceState(null, '', location.pathname + location.hash);
-    if (!session) { store.del(C.me); if (store.get(GKEY) || store.get(GALL)) return guestStart(); loginScreen(); return; }
+    if (!session) { store.del(C.me); if ((ME && ME.open) || store.get(GKEY) || store.get(GALL)) return guestStart(); loginScreen(); return; }
     if (session.provider_token) store.set(TOKEN_KEY, session.provider_token);
     const back = store.get('knu1.return');               // 기능별 앱에서 로그인했으면 그 앱으로 돌려보냄
     if (back) { store.del('knu1.return'); if (!ME && back !== location.origin + location.pathname) { location.replace(back); return; } }
@@ -522,6 +522,7 @@
     };
     window.claude = { use: async name => name === 'db' ? DB : name === 'user' ? USER : null };
     window.APP_ONLY = ME ? ME.views.slice() : null;
+    window.APP_QUIZ = ME && ME.qsubj ? { subj: ME.qsubj, exams: ME.qexams ? ME.qexams.split(/\s+/) : null, title: ME.qtitle || '', desc: ME.desc || '', art: ME.qart || '' } : null;
     window.APP_SEM = ME && ME.sem || null;
     window.APP_OPEN_VIEW = view => {                    // 다른 앱 화면으로 가는 링크: 같은 학기 앱 → 학기 허브 → 전체 허브 순으로 새 창
       const v = /^(timetable|prof|sem1p|sem1|sem1d|gichul|knuts|tools|quiz)$/.test(view) ? view : 'syl';
