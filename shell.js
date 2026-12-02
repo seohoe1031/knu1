@@ -522,7 +522,7 @@
     };
     window.claude = { use: async name => name === 'db' ? DB : name === 'user' ? USER : null };
     window.APP_ONLY = ME ? ME.views.slice() : null;
-    window.APP_QUIZ = ME && ME.qsubj ? { subj: ME.qsubj, exams: ME.qexams ? ME.qexams.split(/\s+/) : null, title: ME.qtitle || '', desc: ME.desc || '', art: ME.qart || '' } : null;
+    window.APP_QUIZ = ME && ME.qsubj ? { subj: ME.qsubj, exams: ME.qexams ? ME.qexams.split(/\s+/) : null, lecs: ME.qlecs || '', title: ME.qtitle || '', desc: ME.desc || '', art: ME.qart || '' } : null;
     window.APP_SEM = ME && ME.sem || null;
     window.APP_OPEN_VIEW = view => {                    // 다른 앱 화면으로 가는 링크: 같은 학기 앱 → 학기 허브 → 전체 허브 순으로 새 창
       const v = /^(timetable|prof|sem1p|sem1|sem1d|gichul|knuts|tools|quiz)$/.test(view) ? view : 'syl';
