@@ -199,11 +199,24 @@
     }
     return guestLock(true);
   }
+  /* 공유용(open) 앱: 들어올 때 이름·닉네임을 받아 관리자가 「앱 링크」에서 누가 쓰는지 볼 수 있게 한다(Supabase visits 표, 5_visits.sql) */
+  const ASK_NAME = !!(ME && ME.open);
+  const NAME_KEY = 'knu1.name', DEV_KEY = 'knu1.device', SEEN_KEY = 'knu1.seen@' + (ME ? ME.path : '');
+  function logVisit(force) {
+    const name = store.get(NAME_KEY); if (!ASK_NAME || !name) return;
+    if (!force && Date.now() - (+store.get(SEEN_KEY) || 0) < 30 * 60000) return;          // 30분 안에 다시 연 것은 한 번
+    let dev = store.get(DEV_KEY);
+    if (!dev) { dev = hex(crypto.getRandomValues(new Uint8Array(12))); store.set(DEV_KEY, dev); }
+    store.set(SEEN_KEY, String(Date.now()));
+    sb.rpc('log_visit', { p_app: ME.path, p_device: dev, p_name: name }).then(() => {}, () => {});
+  }
+  function enterGuest() { logVisit(); return enter({ guest: true }); }
   async function guestStart() {                   // 「둘러보기」를 눌렀을 때: 비밀번호가 있으면 물어보고, 없으면 바로
     busy('여는 중…');
     const lock = await guestLock();
-    if (!lock) { store.set(GKEY, '1'); if (!store.get(GALL)) store.set(GALL, '1'); return enter({ guest: true }); }
-    if (store.get(GKEY) === lock.hash || (!lock.own && store.get(GALL) === lock.hash)) return enter({ guest: true });
+    const named = !ASK_NAME || !!store.get(NAME_KEY);
+    if (!lock) { store.set(GKEY, '1'); if (!store.get(GALL)) store.set(GALL, '1'); return named ? enterGuest() : loginScreen(null, null); }
+    if ((store.get(GKEY) === lock.hash || (!lock.own && store.get(GALL) === lock.hash)) && named) return enterGuest();
     store.del(GKEY);
     loginScreen(null, lock);
   }
@@ -224,35 +237,49 @@
     location.replace(location.pathname);
   }
   const GH_ICON = '<svg width="20" height="20" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0016 8c0-4.42-3.58-8-8-8z"/></svg>';
+  const FIELD = 'font:inherit;font-size:16px;width:100%;min-height:52px;box-sizing:border-box;padding:0 14px;border-radius:12px;border:1px solid var(--rule);background:var(--sheet);color:var(--ink);margin:0 0 10px';
+  const LABEL = 'display:block;text-align:left;font-size:13px;color:var(--muted);margin:0 0 6px';
+  const nameField = () => ASK_NAME ? `<label for="i-name" style="${LABEL}">이름 또는 닉네임</label>
+          <input id="i-name" type="text" maxlength="30" autocomplete="nickname" spellcheck="false" required value="${h(store.get(NAME_KEY) || '')}" placeholder="예: 홍길동" style="${FIELD}">` : '';
+  const saveName = () => { const el = document.getElementById('i-name'); if (el) store.set(NAME_KEY, el.value.trim().slice(0, 30)); };
   async function loginScreen(note, lock) {
     if (lock === undefined) { busy('여는 중…'); lock = await guestLock(); }
     const intro = note ? `<p>${note}</p>` : `<p>${h(ME ? ME.desc : '시간표 · 강의계획서 · 수업 후기 · 기출 · 학습자료')}</p>`;
+    if (ASK_NAME && !lock) {                     // 비밀번호 없는 공유 앱: 이름만 받고 들어감
+      show(`${intro}
+        <form id="f-nm" autocomplete="off" style="margin:0 0 10px">${nameField()}
+          <button class="btn" type="submit">들어가기</button>
+        </form>
+        <p style="margin-top:12px;font-size:13px">적은 이름은 이 링크를 공유한 사람만 볼 수 있습니다.</p>`);
+      document.getElementById('f-nm').onsubmit = e => { e.preventDefault(); if (!document.getElementById('i-name').value.trim()) return; saveName(); logVisit(true); enter({ guest: true }); };
+      return;
+    }
     if (lock) {
       show(`${intro}
-        <form id="f-pw" autocomplete="off" style="margin:0 0 10px">
-          <label for="i-pw" style="display:block;text-align:left;font-size:13px;color:var(--muted);margin:0 0 6px">비밀번호</label>
+        <form id="f-pw" autocomplete="off" style="margin:0 0 10px">${nameField()}
+          <label for="i-pw" style="${LABEL}">비밀번호</label>
           <input id="i-pw" type="password" autocomplete="off" autocapitalize="off" spellcheck="false" required
-            style="font:inherit;font-size:16px;width:100%;min-height:52px;box-sizing:border-box;padding:0 14px;border-radius:12px;border:1px solid var(--rule);background:var(--sheet);color:var(--ink);margin:0 0 10px">
+            style="${FIELD}">
           <p class="err" id="e-pw" role="alert" style="margin:0 0 10px;font-size:14px" hidden></p>
           <button class="btn" id="b-pw" type="submit">들어가기</button>
         </form>
-        <button class="btn ghost" id="b-login" type="button">${GH_ICON}회원은 GitHub로 로그인</button>
-        <p style="margin-top:16px;font-size:13px">비밀번호로 들어가면 보기와 PDF 내려받기만 됩니다. 후기 쓰기·필기본 올리기·학습자료 만들기는 초대받은 회원이 GitHub로 로그인해야 합니다.</p>`);
+        ${ASK_NAME ? '<p style="margin-top:12px;font-size:13px">적은 이름은 이 링크를 공유한 사람만 볼 수 있습니다.</p>' : `<button class="btn ghost" id="b-login" type="button">${GH_ICON}회원은 GitHub로 로그인</button>
+        <p style="margin-top:16px;font-size:13px">비밀번호로 들어가면 보기와 PDF 내려받기만 됩니다. 후기 쓰기·필기본 올리기·학습자료 만들기는 초대받은 회원이 GitHub로 로그인해야 합니다.</p>`}`);
       const f = document.getElementById('f-pw'), inp = document.getElementById('i-pw'), er = document.getElementById('e-pw'), bt = document.getElementById('b-pw');
       let tries = 0;
       f.onsubmit = async e => {
         e.preventDefault();
-        if (!inp.value) return;
+        if (!inp.value || (ASK_NAME && !document.getElementById('i-name').value.trim())) return;
         bt.disabled = true; bt.textContent = '확인 중…'; er.hidden = true;
         let ok = false;
         try { ok = (await pwHash(inp.value, lock.salt, lock.iter)) === lock.hash; } catch (x) { ok = false; }
-        if (ok) { store.set(GKEY, lock.hash); if (!lock.own) store.set(GALL, lock.hash); return enter({ guest: true }); }
+        if (ok) { store.set(GKEY, lock.hash); if (!lock.own) store.set(GALL, lock.hash); saveName(); logVisit(true); return enter({ guest: true }); }
         tries++;
         await new Promise(r => setTimeout(r, Math.min(4000, 400 * tries)));        // 틀릴수록 조금씩 기다리게
         bt.disabled = false; bt.textContent = '들어가기'; er.hidden = false; er.textContent = '비밀번호가 맞지 않습니다.';
         inp.value = ''; inp.focus();
       };
-      document.getElementById('b-login').onclick = () => { clearGuest(); login(); };
+      const bl = document.getElementById('b-login'); if (bl) bl.onclick = () => { clearGuest(); login(); };
       return;
     }
     show(`${intro}
@@ -413,6 +440,7 @@
         if (e.target === d || e.target.closest('[data-x]')) return d.close();
         if (e.target.closest('[data-pw-save],[data-pw-off]')) return pwAct(d, !!e.target.closest('[data-pw-off]'));
         const ap = e.target.closest('[data-pw-app]'); if (ap) return appPwToggle(d, ap.dataset.pwApp);
+        const vb = e.target.closest('[data-visits]'); if (vb) return visitsToggle(d, vb.dataset.visits);
         const as = e.target.closest('[data-apw-save],[data-apw-off]'); if (as) return appPwAct(d, as.dataset.path, !!as.dataset.apwOff);
         const c = e.target.closest('[data-copy]'); if (!c) return;
         const url = c.dataset.copy, name = c.dataset.name;
@@ -431,11 +459,27 @@
           <div style="flex:1;min-width:0"><div style="font-weight:600">${h(a.name)}</div><div style="font-size:12.5px;color:var(--muted,#5B6473);overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${h(appUrl(a).replace(/^https?:\/\//, ''))}</div></div>
           <a href="${h(appUrl(a))}" target="_blank" rel="noopener" style="${btn}">열기</a>
           <button type="button" data-copy="${h(appUrl(a))}" data-name="${h(a.name)}" style="${btn}">${share ? '공유' : '링크 복사'}</button>
+          ${ROLE === 'owner' && a.open ? `<button type="button" data-visits="${h(a.path)}" aria-label="${h(a.name)} 사용자" title="이 링크로 들어온 사람" style="${btn}">👥</button>` : ''}
           ${ROLE === 'owner' ? `<button type="button" data-pw-app="${h(a.path)}" aria-label="${h(a.name)} 비밀번호" title="이 앱 비밀번호" style="${btn}">🔒</button>` : ''}
-        </div>${ROLE === 'owner' ? `<div data-apw="${h(a.path)}" hidden style="margin:0 0 10px;padding:10px 12px;border:1px solid var(--rule,#D9DDE3);border-radius:12px"></div>` : ''}`).join('')).join('')}</div>`;
+        </div>${ROLE === 'owner' && a.open ? `<div data-vbox="${h(a.path)}" hidden style="margin:0 0 10px;padding:10px 12px;border:1px solid var(--rule,#D9DDE3);border-radius:12px;font-size:13.5px"></div>` : ''}${ROLE === 'owner' ? `<div data-apw="${h(a.path)}" hidden style="margin:0 0 10px;padding:10px 12px;border:1px solid var(--rule,#D9DDE3);border-radius:12px"></div>` : ''}`).join('')).join('')}</div>`;
     d.showModal();
     if (ROLE === 'owner') { pwBox(d); appPwMarks(d); }
   }
+  /* 관리자만: 공유용(open) 앱에 이름을 적고 들어온 사람 (👥 → 그 앱 줄 아래에 목록) */
+  async function visitsToggle(d, path) {
+    const box = d.querySelector(`[data-vbox="${CSS.escape(path)}"]`); if (!box) return;
+    if (!box.hidden) { box.hidden = true; return; }
+    box.hidden = false; box.innerHTML = '<p style="margin:0;color:var(--muted,#5B6473)">불러오는 중…</p>';
+    const { data, error } = await sb.from('visits').select('name,first_at,last_at,n').eq('app', path).order('last_at', { ascending: false }).limit(300);
+    if (error) { box.innerHTML = `<p class="err" style="margin:0">불러오지 못했어요: ${h(error.message)}</p>`; return; }
+    const day = t => { const x = new Date(t); return `${x.getMonth() + 1}/${x.getDate()} ${String(x.getHours()).padStart(2, '0')}:${String(x.getMinutes()).padStart(2, '0')}`; };
+    const people = new Set((data || []).map(r => r.name)).size;
+    box.innerHTML = !data || !data.length ? '<p style="margin:0;color:var(--muted,#5B6473)">아직 들어온 사람이 없어요.</p>'
+      : `<div style="font-weight:600;margin:0 0 6px">들어온 사람 ${people}명 <span style="font-weight:500;color:var(--muted,#5B6473)">· 기기 ${data.length}대 · 최근 순</span></div>`
+        + data.map(r => `<div style="display:flex;gap:8px;padding:5px 0;border-top:1px solid var(--rule,#D9DDE3)"><b style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${h(r.name)}</b><span style="color:var(--muted,#5B6473);white-space:nowrap">${day(r.last_at)} · ${r.n}회 · 처음 ${day(r.first_at)}</span></div>`).join('')
+        + '<p style="margin:8px 0 0;font-size:12px;color:var(--muted,#5B6473)">기기마다 한 줄이에요. 같은 사람이 휴대폰·노트북으로 들어오면 두 줄이 되고, 30분 안에 다시 연 것은 한 번으로 셉니다.</p>';
+  }
+
   /* 관리자만: 둘러보기 비밀번호 정하기 */
   async function pwBox(d, msg) {
     const box = d.querySelector('#knu1-pw'); if (!box) return;
