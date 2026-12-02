@@ -144,38 +144,49 @@
     return { collection, doc: p => { const i = p.indexOf('/'); return collection(p.slice(0, i)).doc(p.slice(i + 1)); } };
   }
 
-  /* ── 둘러보기 비밀번호 ── 관리자가 「앱 링크」 창에서 정한다. Supabase docs(settings/guest)에 salt 와 해시만 둔다(비밀번호 자체는 어디에도 없음).
+  /* ── 둘러보기 비밀번호 ── 관리자가 「앱 링크」 창에서 정한다. Supabase docs(settings/guest…)에 salt 와 해시만 둔다(비밀번호 자체는 어디에도 없음).
+     공통 비밀번호는 id 'guest', 앱마다 따로 정한 것은 id 'guest@<앱 path>'(예: guest@2/quiz). 따로 정한 앱은 그것을, 아니면 공통을 묻는다.
      로그인 없이 들어오려면 이 비밀번호가 필요하고, 비밀번호가 바뀌면 전에 들어왔던 기기도 다시 물어본다.
-     화면을 가리는 장치다: 저장소가 공개인 동안은 GitHub 에서 파일을 직접 여는 것까지 막지는 못한다. */
-  const LOCK_KEY = 'knu1.lock';
+     화면을 가리는 장치다: 저장소가 공개인 동안은 GitHub 에서 파일을 직접 여는 것까지 막지는 못한다.
+     허브(knu1/, knu1/1/, knu1/2/)에 같이 보이는 화면은 그 허브의 비밀번호를 따른다. */
+  const LOCK_ID = ME ? 'guest@' + ME.path : null;          // 이 앱만의 비밀번호 칸 (전체 허브는 공통만)
+  const LOCK_KEY = 'knu1.lock' + (ME ? '@' + ME.path : '');
+  const GKEY = 'knu1.guest' + (ME ? '@' + ME.path : '');   // 이 앱에 둘러보기로 들어왔음(비밀번호 해시 또는 '1')
+  const GALL = 'knu1.guest';                               // 공통 비밀번호로 들어왔음 — 공통을 쓰는 다른 앱도 다시 묻지 않음
+  const clearGuest = () => { store.del(GKEY); store.del(GALL); };
   const hex = buf => [...new Uint8Array(buf)].map(b => b.toString(16).padStart(2, '0')).join('');
   async function pwHash(pw, salt, iter) {
     const key = await crypto.subtle.importKey('raw', new TextEncoder().encode(pw.normalize('NFC')), 'PBKDF2', false, ['deriveBits']);
     return hex(await crypto.subtle.deriveBits({ name: 'PBKDF2', hash: 'SHA-256', salt: new TextEncoder().encode(salt), iterations: iter }, key, 256));
   }
+  async function allLocks() {                    // { 'guest': {salt,hash,iter}, 'guest@2/quiz': {...}, … }
+    const q = sb.from('docs').select('id,data').eq('collection', 'settings').eq('scope', '').like('id', 'guest%');
+    const { data, error } = await withTimeout(q, 6000);
+    if (error) throw error;
+    const out = {};
+    for (const r of data || []) { const d = r.data; if (d && d.hash && d.salt && (r.id === 'guest' || r.id.startsWith('guest@'))) out[r.id] = { salt: d.salt, hash: d.hash, iter: d.iter || 150000 }; }
+    return out;
+  }
   let lockMemo;
-  async function guestLock(force) {              // {salt, hash, iter} 또는 null(비밀번호 없음)
+  async function guestLock(force) {              // 이 앱에서 물어볼 비밀번호 {salt, hash, iter, own} 또는 null(없음)
     if (lockMemo !== undefined && !force) return lockMemo;
     try {
-      const q = sb.from('docs').select('data').eq('collection', 'settings').eq('scope', '').eq('id', 'guest').maybeSingle();
-      const { data, error } = await withTimeout(q, 6000);
-      if (error) throw error;
-      const d = data && data.data;
-      lockMemo = d && d.hash && d.salt ? { salt: d.salt, hash: d.hash, iter: d.iter || 150000 } : null;
+      const L = await allLocks();
+      lockMemo = LOCK_ID && L[LOCK_ID] ? Object.assign(L[LOCK_ID], { own: true }) : (L.guest || null);
       if (lockMemo) store.set(LOCK_KEY, JSON.stringify(lockMemo)); else store.del(LOCK_KEY);
     } catch (e) {
       try { lockMemo = JSON.parse(store.get(LOCK_KEY) || 'null'); } catch (x) { lockMemo = null; }   // 연결이 안 되면 지난번에 본 것으로
     }
     return lockMemo;
   }
-  async function setGuestLock(pw) {               // 관리자: 정하기(pw) · 없애기(빈 값)
+  async function setGuestLock(pw, id = 'guest') {  // 관리자: 정하기(pw) · 없애기(빈 값). id: 'guest'(공통) 또는 'guest@<앱>'
     if (!pw) {
-      const { error } = await sb.from('docs').delete().eq('collection', 'settings').eq('scope', '').eq('id', 'guest');
+      const { error } = await sb.from('docs').delete().eq('collection', 'settings').eq('scope', '').eq('id', id);
       if (error) throw error;
     } else {
       const salt = hex(crypto.getRandomValues(new Uint8Array(16))), iter = 150000;
       const data = { salt, iter, hash: await pwHash(pw, salt, iter) };
-      const { error } = await sb.from('docs').upsert({ collection: 'settings', scope: '', id: 'guest', data, updated_by: LOGIN, updated_at: new Date().toISOString() });
+      const { error } = await sb.from('docs').upsert({ collection: 'settings', scope: '', id, data, updated_by: LOGIN, updated_at: new Date().toISOString() });
       if (error) throw error;
     }
     return guestLock(true);
@@ -183,9 +194,9 @@
   async function guestStart() {                   // 「둘러보기」를 눌렀을 때: 비밀번호가 있으면 물어보고, 없으면 바로
     busy('여는 중…');
     const lock = await guestLock();
-    if (!lock) { store.set('knu1.guest', '1'); return enter({ guest: true }); }
-    if (store.get('knu1.guest') === lock.hash) return enter({ guest: true });
-    store.del('knu1.guest');
+    if (!lock) { store.set(GKEY, '1'); if (!store.get(GALL)) store.set(GALL, '1'); return enter({ guest: true }); }
+    if (store.get(GKEY) === lock.hash || (!lock.own && store.get(GALL) === lock.hash)) return enter({ guest: true });
+    store.del(GKEY);
     loginScreen(null, lock);
   }
 
@@ -227,20 +238,20 @@
         bt.disabled = true; bt.textContent = '확인 중…'; er.hidden = true;
         let ok = false;
         try { ok = (await pwHash(inp.value, lock.salt, lock.iter)) === lock.hash; } catch (x) { ok = false; }
-        if (ok) { store.set('knu1.guest', lock.hash); return enter({ guest: true }); }
+        if (ok) { store.set(GKEY, lock.hash); if (!lock.own) store.set(GALL, lock.hash); return enter({ guest: true }); }
         tries++;
         await new Promise(r => setTimeout(r, Math.min(4000, 400 * tries)));        // 틀릴수록 조금씩 기다리게
         bt.disabled = false; bt.textContent = '들어가기'; er.hidden = false; er.textContent = '비밀번호가 맞지 않습니다.';
         inp.value = ''; inp.focus();
       };
-      document.getElementById('b-login').onclick = () => { store.del('knu1.guest'); login(); };
+      document.getElementById('b-login').onclick = () => { clearGuest(); login(); };
       return;
     }
     show(`${intro}
       <button class="btn" id="b-login" type="button">${GH_ICON}GitHub로 로그인</button>
       <button class="btn ghost" id="b-guest" type="button">로그인 없이 둘러보기</button>
       <p style="margin-top:16px;font-size:13px">둘러보기는 보기와 PDF 내려받기만 됩니다. 후기 쓰기·필기본 올리기·학습자료 만들기는 초대받은 회원이 GitHub로 로그인해야 합니다(저장소 권한을 요청합니다).</p>`);
-    document.getElementById('b-login').onclick = () => { store.del('knu1.guest'); login(); };
+    document.getElementById('b-login').onclick = () => { clearGuest(); login(); };
     document.getElementById('b-guest').onclick = guestStart;
   }
 
@@ -338,7 +349,7 @@
     if (q.get('error_description')) { loginScreen(`<span class="err">${h(q.get('error_description'))}</span>`); history.replaceState(null, '', location.pathname + location.hash); return; }
     const { data: { session } } = await sb.auth.getSession();
     if (location.search) history.replaceState(null, '', location.pathname + location.hash);
-    if (!session) { store.del(C.me); if (store.get('knu1.guest')) return guestStart(); loginScreen(); return; }
+    if (!session) { store.del(C.me); if (store.get(GKEY) || store.get(GALL)) return guestStart(); loginScreen(); return; }
     if (session.provider_token) store.set(TOKEN_KEY, session.provider_token);
     const back = store.get('knu1.return');               // 기능별 앱에서 로그인했으면 그 앱으로 돌려보냄
     if (back) { store.del('knu1.return'); if (!ME && back !== location.origin + location.pathname) { location.replace(back); return; } }
@@ -348,7 +359,7 @@
     const known = readJSON(C.me);
     if (known && known.role && store.get(C.app)) {
       // 빠른 길: 지난번 회원 정보로 바로 열고, 회원 확인은 뒤에서
-      LOGIN = known.login; ROLE = known.role; store.del('knu1.guest');
+      LOGIN = known.login; ROLE = known.role; clearGuest();
       enter({ guest: false });
       member().then(m => {
         if (!m.role) { store.del(C.me); toast('회원 정보가 바뀌었어요', '다시 열기', () => location.reload()); }
@@ -362,7 +373,7 @@
     try { m = await member(); } catch (e) { show(`<p class="err">계정을 확인하지 못했습니다. 인터넷 연결을 확인해 주세요.</p><button class="btn" type="button" onclick="location.reload()">다시 시도</button>`); return; }
     if (!m.role) { notMember(m.login); return; }
     LOGIN = m.login; ROLE = m.role; store.set(C.me, JSON.stringify(m));
-    store.del('knu1.guest');
+    clearGuest();
     return enter({ guest: false, fetching });
   }
 
@@ -393,6 +404,8 @@
       d.addEventListener('click', async e => {
         if (e.target === d || e.target.closest('[data-x]')) return d.close();
         if (e.target.closest('[data-pw-save],[data-pw-off]')) return pwAct(d, !!e.target.closest('[data-pw-off]'));
+        const ap = e.target.closest('[data-pw-app]'); if (ap) return appPwToggle(d, ap.dataset.pwApp);
+        const as = e.target.closest('[data-apw-save],[data-apw-off]'); if (as) return appPwAct(d, as.dataset.path, !!as.dataset.apwOff);
         const c = e.target.closest('[data-copy]'); if (!c) return;
         const url = c.dataset.copy, name = c.dataset.name;
         if (navigator.share && matchMedia('(pointer:coarse)').matches) { navigator.share({ title: name, url }).catch(() => {}); return; }
@@ -410,18 +423,19 @@
           <div style="flex:1;min-width:0"><div style="font-weight:600">${h(a.name)}</div><div style="font-size:12.5px;color:var(--muted,#5B6473);overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${h(appUrl(a).replace(/^https?:\/\//, ''))}</div></div>
           <a href="${h(appUrl(a))}" target="_blank" rel="noopener" style="${btn}">열기</a>
           <button type="button" data-copy="${h(appUrl(a))}" data-name="${h(a.name)}" style="${btn}">${share ? '공유' : '링크 복사'}</button>
-        </div>`).join('')).join('')}</div>`;
+          ${ROLE === 'owner' ? `<button type="button" data-pw-app="${h(a.path)}" aria-label="${h(a.name)} 비밀번호" title="이 앱 비밀번호" style="${btn}">🔒</button>` : ''}
+        </div>${ROLE === 'owner' ? `<div data-apw="${h(a.path)}" hidden style="margin:0 0 10px;padding:10px 12px;border:1px solid var(--rule,#D9DDE3);border-radius:12px"></div>` : ''}`).join('')).join('')}</div>`;
     d.showModal();
-    if (ROLE === 'owner') pwBox(d);
+    if (ROLE === 'owner') { pwBox(d); appPwMarks(d); }
   }
   /* 관리자만: 둘러보기 비밀번호 정하기 */
   async function pwBox(d, msg) {
     const box = d.querySelector('#knu1-pw'); if (!box) return;
-    const lock = await guestLock(true);
+    let lock = null; try { lock = (await allLocks()).guest || null; } catch (e) { lock = await guestLock(true); }
     const btn = 'font:inherit;font-size:13px;font-weight:600;padding:8px 12px;border-radius:10px;border:1px solid var(--rule,#D9DDE3);background:transparent;color:inherit;cursor:pointer;white-space:nowrap';
     box.innerHTML = `<div style="margin:6px 0 4px;padding:12px 14px;border:1px solid var(--rule,#D9DDE3);border-radius:12px">
       <div style="font-weight:600">둘러보기 비밀번호 <span style="font-weight:500;color:var(--muted,#5B6473)">· ${lock ? '켜져 있음' : '없음 (누구나 둘러보기 가능)'}</span></div>
-      <p style="margin:4px 0 10px;font-size:12.5px;color:var(--muted,#5B6473);line-height:1.6">로그인하지 않은 사람은 이 비밀번호를 넣어야 앱이 열려요. 모든 앱에 똑같이 적용되고, 바꾸면 전에 들어왔던 사람도 다시 넣어야 해요.</p>
+      <p style="margin:4px 0 10px;font-size:12.5px;color:var(--muted,#5B6473);line-height:1.6">로그인하지 않은 사람은 이 비밀번호를 넣어야 앱이 열려요. 따로 정하지 않은 앱 모두에 적용되고, 바꾸면 전에 들어왔던 사람도 다시 넣어야 해요. 앱마다 다르게 하려면 아래 앱 옆 🔒 를 누르세요.</p>
       <div style="display:flex;gap:8px;flex-wrap:wrap"><input id="knu1-pw-in" type="text" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="${lock ? '새 비밀번호' : '비밀번호 (6자 이상)'}" style="flex:1;min-width:140px;font:inherit;font-size:16px;padding:8px 12px;border-radius:10px;border:1px solid var(--rule,#D9DDE3);background:var(--paper,#F5F6F4);color:inherit">
         <button type="button" data-pw-save style="${btn}">${lock ? '바꾸기' : '켜기'}</button>${lock ? `<button type="button" data-pw-off style="${btn}">없애기</button>` : ''}</div>
       <p id="knu1-pw-msg" role="status" style="margin:8px 0 0;font-size:12.5px;color:var(--muted,#5B6473)" ${msg ? '' : 'hidden'}>${h(msg || '')}</p></div>`;
@@ -434,6 +448,42 @@
     if (off && !confirm('비밀번호를 없애면 링크만 있으면 누구나 둘러볼 수 있어요. 없앨까요?')) return;
     say('저장하는 중…');
     try { await setGuestLock(pw); pwBox(d, off ? '비밀번호를 없앴어요.' : '저장했어요. 이제 이 비밀번호를 알려 준 사람만 둘러볼 수 있어요.'); }
+    catch (e) { say('저장하지 못했어요: ' + (e.message || e)); }
+  }
+
+  /* 관리자만: 앱마다 따로 비밀번호 (🔒 → 그 앱 줄 아래에 칸이 열림) */
+  async function appPwMarks(d) {
+    let L = {}; try { L = await allLocks(); } catch (e) { return null; }
+    d.querySelectorAll('[data-pw-app]').forEach(b => {
+      const own = !!L['guest@' + b.dataset.pwApp];
+      b.textContent = own ? '🔒 따로' : '🔒'; b.title = own ? '이 앱만의 비밀번호가 있어요' : (L.guest ? '공통 비밀번호를 따라요' : '비밀번호 없음');
+    });
+    return L;
+  }
+  async function appPwToggle(d, path, msg) {
+    const box = d.querySelector(`[data-apw="${CSS.escape(path)}"]`); if (!box) return;
+    if (!msg && !box.hidden) { box.hidden = true; return; }
+    d.querySelectorAll('[data-apw]').forEach(x => { if (x !== box) x.hidden = true; });
+    box.hidden = false; box.innerHTML = '<p style="margin:0;font-size:12.5px;color:var(--muted,#5B6473)">불러오는 중…</p>';
+    const L = await appPwMarks(d);
+    if (!L) { box.innerHTML = '<p style="margin:0;font-size:12.5px" class="err">비밀번호 정보를 불러오지 못했어요. 인터넷 연결을 확인해 주세요.</p>'; return; }
+    const own = !!L['guest@' + path], a = APPS.find(x => x.path === path);
+    const btn = 'font:inherit;font-size:13px;font-weight:600;padding:8px 12px;border-radius:10px;border:1px solid var(--rule,#D9DDE3);background:transparent;color:inherit;cursor:pointer;white-space:nowrap';
+    const now = own ? '이 앱만의 비밀번호가 있어요' : L.guest ? '지금은 공통 비밀번호를 따라요' : '지금은 비밀번호가 없어요 (공통도 없음)';
+    box.innerHTML = `<div style="font-weight:600;font-size:14px">${h(a ? a.name : path)} 비밀번호 <span style="font-weight:500;color:var(--muted,#5B6473)">· ${now}</span></div>
+      <p style="margin:4px 0 8px;font-size:12.5px;color:var(--muted,#5B6473);line-height:1.6">여기서 정하면 이 앱 링크로 들어오는 사람은 이 비밀번호를 넣어야 해요(공통 비밀번호로는 안 열려요). ${a && a.hub ? '이 허브에서 보이는 화면 모두에 적용돼요.' : '허브(전체·학기)에도 같이 보이는 화면이면, 허브로 들어온 사람은 허브 비밀번호를 따라요.'}</p>
+      <div style="display:flex;gap:8px;flex-wrap:wrap"><input data-apw-in type="text" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="${own ? '새 비밀번호' : '이 앱 비밀번호 (6자 이상)'}" style="flex:1;min-width:140px;font:inherit;font-size:16px;padding:8px 12px;border-radius:10px;border:1px solid var(--rule,#D9DDE3);background:var(--paper,#F5F6F4);color:inherit">
+        <button type="button" data-apw-save="1" data-path="${h(path)}" style="${btn}">${own ? '바꾸기' : '따로 정하기'}</button>${own ? `<button type="button" data-apw-off="1" data-path="${h(path)}" style="${btn}">공통으로 되돌리기</button>` : ''}</div>
+      <p data-apw-msg role="status" style="margin:8px 0 0;font-size:12.5px;color:var(--muted,#5B6473)" ${msg ? '' : 'hidden'}>${h(msg || '')}</p>`;
+  }
+  async function appPwAct(d, path, off) {
+    const box = d.querySelector(`[data-apw="${CSS.escape(path)}"]`); if (!box) return;
+    const inp = box.querySelector('[data-apw-in]'), m = box.querySelector('[data-apw-msg]');
+    const say = t => { m.hidden = false; m.textContent = t; };
+    const pw = off ? '' : (inp.value || '').trim();
+    if (!off && pw.length < 6) return say('6자 이상으로 정해 주세요.');
+    say('저장하는 중…');
+    try { await setGuestLock(pw, 'guest@' + path); appPwToggle(d, path, off ? '공통 비밀번호를 따르게 했어요.' : '저장했어요. 이 앱 링크는 이제 이 비밀번호로만 둘러볼 수 있어요.'); }
     catch (e) { say('저장하지 못했어요: ' + (e.message || e)); }
   }
 
@@ -456,7 +506,7 @@
                     : '인터넷 연결을 확인해 주세요.';
           show(`<p class="err">${h(why)}</p><button class="btn" id="b-re" type="button">다시 시도</button><button class="btn ghost" id="b-out" type="button">${guest ? '로그인 화면으로' : '로그아웃'}</button>`);
           document.getElementById('b-re').onclick = () => location.reload();
-          document.getElementById('b-out').onclick = () => { store.del('knu1.guest'); signOut(); }; return;
+          document.getElementById('b-out').onclick = () => { clearGuest(); signOut(); }; return;
         }
       }
     }
@@ -468,7 +518,7 @@
     window.APP = {
       sb, gh, raw, repo: CFG.repo, login: LOGIN, role: ROLE,
       isOwner: !guest && LOGIN === String(CFG.owner).toLowerCase(), signOut, guest,
-      signIn: () => { store.del('knu1.guest'); login(); },
+      signIn: () => { clearGuest(); login(); },
     };
     window.claude = { use: async name => name === 'db' ? DB : name === 'user' ? USER : null };
     window.APP_ONLY = ME ? ME.views.slice() : null;
