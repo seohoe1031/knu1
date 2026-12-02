@@ -240,7 +240,7 @@
   const FIELD = 'font:inherit;font-size:16px;width:100%;min-height:52px;box-sizing:border-box;padding:0 14px;border-radius:12px;border:1px solid var(--rule);background:var(--sheet);color:var(--ink);margin:0 0 10px';
   const LABEL = 'display:block;text-align:left;font-size:13px;color:var(--muted);margin:0 0 6px';
   const nameField = () => ASK_NAME ? `<label for="i-name" style="${LABEL}">이름 또는 닉네임</label>
-          <input id="i-name" type="text" maxlength="30" autocomplete="nickname" spellcheck="false" required value="${h(store.get(NAME_KEY) || '')}" placeholder="예: 홍길동" style="${FIELD}">` : '';
+          <input id="i-name" type="text" maxlength="30" autocomplete="nickname" spellcheck="false" required value="${h(store.get(NAME_KEY) || '')}" placeholder="예: 정서회" style="${FIELD}">` : '';
   const saveName = () => { const el = document.getElementById('i-name'); if (el) store.set(NAME_KEY, el.value.trim().slice(0, 30)); };
   async function loginScreen(note, lock) {
     if (lock === undefined) { busy('여는 중…'); lock = await guestLock(); }
