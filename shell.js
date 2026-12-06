@@ -200,7 +200,7 @@
     return guestLock(true);
   }
   /* 공유용(open) 앱: 들어올 때 이름(한글 2~4자)을 받아 관리자가 「앱 링크」에서 누가 쓰는지 본다(Supabase visits 표, 5_visits.sql).
-     들어올 때마다 log_visit 로 확인: 차단된 이름·기기(visit_blocks, 6_visit_blocks.sql)는 못 들어옴. 30분 안에 다시 연 것은 서버가 한 번으로 셈 */
+     들어올 때마다 log_visit 로 확인: 차단된 이름(visit_blocks, 6_visit_blocks.sql)은 못 들어옴. 차단은 이름으로만(기기 X), hidden 은 목록에서만 숨김. 30분 안에 다시 연 것은 서버가 한 번으로 셈 */
   const ASK_NAME = !!(ME && ME.open);
   const NAME_KEY = 'knu1.name', DEV_KEY = 'knu1.device';
   const NAME_RE = /^[가-힣]{2,4}$/;
@@ -460,6 +460,7 @@
         const vb = e.target.closest('[data-visits]'); if (vb) return visitsToggle(d, vb.dataset.visits);
         const kb = e.target.closest('[data-kick]'); if (kb) return visitKick(d, kb);
         const ub = e.target.closest('[data-unblock]'); if (ub) return visitUnblock(d, ub);
+        const bh = e.target.closest('[data-bhide]'); if (bh) return visitHideBlock(d, bh);
         const as = e.target.closest('[data-apw-save],[data-apw-off]'); if (as) return appPwAct(d, as.dataset.path, !!as.dataset.apwOff);
         const c = e.target.closest('[data-copy]'); if (!c) return;
         const url = c.dataset.copy, name = c.dataset.name;
@@ -491,32 +492,41 @@
     box.hidden = false; if (!keep) box.innerHTML = '<p style="margin:0;color:var(--muted,#5B6473)">불러오는 중…</p>';
     const [{ data, error }, bl] = await Promise.all([
       sb.from('visits').select('device,name,first_at,last_at,n').eq('app', path).order('last_at', { ascending: false }).limit(300),
-      sb.from('visit_blocks').select('id,app,name,contains,device,note,created_at').in('app', [path, '*']).order('created_at', { ascending: false })]);
+      sb.from('visit_blocks').select('id,app,name,contains,device,note,created_at,hidden').in('app', [path, '*']).order('created_at', { ascending: false })]);
     if (error) { box.innerHTML = `<p class="err" style="margin:0">불러오지 못했어요: ${h(error.message)}</p>`; return; }
     const day = t => { const x = new Date(t); return `${x.getMonth() + 1}/${x.getDate()} ${String(x.getHours()).padStart(2, '0')}:${String(x.getMinutes()).padStart(2, '0')}`; };
     const people = new Set((data || []).map(r => r.name)).size;
     const sbtn = 'font:inherit;font-size:12px;font-weight:600;padding:3px 9px;border-radius:8px;border:1px solid var(--rule,#D9DDE3);background:transparent;color:inherit;cursor:pointer;white-space:nowrap';
-    const blocks = bl && !bl.error ? bl.data || [] : [];
+    const allBlocks = bl && !bl.error ? bl.data || [] : [], blocks = allBlocks.filter(b => !b.hidden), hiddenN = allBlocks.length - blocks.length;
     box.innerHTML = (!data || !data.length ? '<p style="margin:0;color:var(--muted,#5B6473)">아직 들어온 사람이 없어요.</p>'
       : `<div style="font-weight:600;margin:0 0 6px">들어온 사람 ${people}명 <span style="font-weight:500;color:var(--muted,#5B6473)">· 기기 ${data.length}대 · 최근 순</span></div>`
         + data.map(r => `<div style="display:flex;gap:8px;align-items:center;padding:5px 0;border-top:1px solid var(--rule,#D9DDE3)"><b style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${h(r.name)}</b><span style="color:var(--muted,#5B6473);white-space:nowrap">${day(r.last_at)} · ${r.n}회 · 처음 ${day(r.first_at)}</span><button type="button" data-kick data-app="${h(path)}" data-name="${h(r.name)}" data-device="${h(r.device)}" style="${sbtn}">삭제</button></div>`).join('')
-        + '<p style="margin:8px 0 0;font-size:12px;color:var(--muted,#5B6473)">기기마다 한 줄이에요. 같은 사람이 휴대폰·노트북으로 들어오면 두 줄이 되고, 30분 안에 다시 연 것은 한 번으로 셉니다. 「삭제」하면 그 이름과 그 기기는 다시 못 들어와요.</p>')
-      + (blocks.length ? `<div style="font-weight:600;margin:12px 0 6px">못 들어오는 이름·기기 ${blocks.length}</div>`
-        + blocks.map(b => `<div style="display:flex;gap:8px;align-items:center;padding:5px 0;border-top:1px solid var(--rule,#D9DDE3)"><span style="flex:1;min-width:0"><b>${h(b.name || '(기기만)')}</b>${b.contains ? ' <span style="color:var(--muted,#5B6473)">(이 글자가 들어간 이름 전부)</span>' : ''}${b.device ? ' <span style="color:var(--muted,#5B6473)">+ 그 기기</span>' : ''}${b.app === '*' ? ' <span style="color:var(--muted,#5B6473)">· 모든 공유 앱</span>' : ''}${b.note ? `<br><span style="font-size:12px;color:var(--muted,#5B6473)">${h(b.note)}</span>` : ''}</span><button type="button" data-unblock="${b.id}" data-app="${h(path)}" style="${sbtn}">풀기</button></div>`).join('') : '');
+        + '<p style="margin:8px 0 0;font-size:12px;color:var(--muted,#5B6473)">기기마다 한 줄이에요. 같은 사람이 휴대폰·노트북으로 들어오면 두 줄이 되고, 30분 안에 다시 연 것은 한 번으로 셉니다. 「삭제」하면 그 이름으로는 다시 못 들어와요(다른 이름으로는 들어올 수 있어요).</p>')
+      + (blocks.length ? `<div style="font-weight:600;margin:12px 0 6px">못 들어오는 이름 ${blocks.length}</div>`
+        + blocks.map(b => `<div style="display:flex;gap:8px;align-items:center;padding:5px 0;border-top:1px solid var(--rule,#D9DDE3)"><span style="flex:1;min-width:0"><b>${h(b.name || '(기기만)')}</b>${b.contains ? ' <span style="color:var(--muted,#5B6473)">(이 글자가 들어간 이름 전부)</span>' : ''}${b.device ? ' <span style="color:var(--muted,#5B6473)">+ 그 기기</span>' : ''}${b.app === '*' ? ' <span style="color:var(--muted,#5B6473)">· 모든 공유 앱</span>' : ''}${b.note ? `<br><span style="font-size:12px;color:var(--muted,#5B6473)">${h(b.note)}</span>` : ''}</span><button type="button" data-unblock="${b.id}" data-app="${h(path)}" style="${sbtn}">풀기</button><button type="button" data-bhide="${b.id}" data-app="${h(path)}" style="${sbtn}">지우기</button></div>`).join('') : '')
+      + (hiddenN ? `<p style="margin:8px 0 0;font-size:12px;color:var(--muted,#5B6473)">목록에서 지운 차단 ${hiddenN}개는 보이지 않지만 계속 막혀 있어요.</p>` : '');
   }
   async function visitKick(d, b) {
-    const { app, name, device } = b.dataset;
-    if (!confirm(`「${name}」을(를) 목록에서 지우고, 이 이름과 그 기기로는 다시 못 들어오게 할까요?`)) return;
+    const { app, name } = b.dataset;
+    if (!confirm(`「${name}」을(를) 목록에서 지우고, 이 이름으로는 다시 못 들어오게 할까요?
+(기기는 막지 않아요. 실명으로 다시 들어올 수 있어요)`)) return;
     b.disabled = true;
-    const ins = await sb.from('visit_blocks').insert({ app, name, device, note: '👥 에서 삭제' });
+    const ins = await sb.from('visit_blocks').insert({ app, name, note: '👥 에서 삭제' });
     if (ins.error) { b.disabled = false; return alert('차단하지 못했어요: ' + ins.error.message); }
-    await sb.from('visits').delete().eq('app', app).or(`name.eq.${JSON.stringify(name)},device.eq.${JSON.stringify(device)}`);
+    await sb.from('visits').delete().eq('app', app).eq('name', name);
     visitsToggle(d, app, true);
   }
   async function visitUnblock(d, b) {
-    if (!confirm('차단을 풀까요? 그 이름·기기로 다시 들어올 수 있어요.')) return;
+    if (!confirm('차단을 풀까요? 그 이름으로 다시 들어올 수 있어요.')) return;
     const { error } = await sb.from('visit_blocks').delete().eq('id', +b.dataset.unblock);
     if (error) return alert('풀지 못했어요: ' + error.message);
+    visitsToggle(d, b.dataset.app, true);
+  }
+
+  async function visitHideBlock(d, b) {           // 차단은 그대로 두고 목록에서만 안 보이게
+    if (!confirm('이 이름을 차단 목록에서 지울까요? 보이지만 않을 뿐 계속 못 들어와요.')) return;
+    const { error } = await sb.from('visit_blocks').update({ hidden: true }).eq('id', +b.dataset.bhide);
+    if (error) return alert('지우지 못했어요: ' + error.message);
     visitsToggle(d, b.dataset.app, true);
   }
 
