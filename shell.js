@@ -627,7 +627,7 @@
     window.APP_QUIZ = ME && ME.qsubj ? { subj: ME.qsubj, exams: ME.qexams ? ME.qexams.split(/\s+/) : null, lecs: ME.qlecs || '', title: ME.qtitle || '', desc: ME.desc || '', art: ME.qart || '' } : null;
     window.APP_SEM = ME && ME.sem || null;
     window.APP_OPEN_VIEW = view => {                    // 다른 앱 화면으로 가는 링크: 같은 학기 앱 → 학기 허브 → 전체 허브 순으로 새 창
-      const v = /^(timetable|prof|sem1p|sem1|sem1d|gichul|knuts|tools|quiz)$/.test(view) ? view : 'syl';
+      const v = /^(timetable|prof|sem1p|sem1|gichul|knuts|tools|quiz)$/.test(view) ? view : 'syl';
       const has = a => a.views.includes(v);
       const a = APPS.find(x => !x.hub && has(x) && (!ME.sem || !x.sem || x.sem === ME.sem)) || APPS.find(x => !x.hub && has(x)) || APPS.find(x => x.hub && has(x));
       window.open(a ? appUrl(a) : HUB_URL + '#' + view, '_blank', 'noopener');

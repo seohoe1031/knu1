@@ -1,7 +1,7 @@
 {
   "name": "1학기",
   "short_name": "1학기",
-  "description": "1학기 앱 모두",
+  "description": "1학기 강의계획서 · 수업 후기 (자료는 구글 드라이브)",
   "lang": "ko",
   "start_url": "./",
   "scope": "./",
